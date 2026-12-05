@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4-20 mA Station Setup</title>
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--ink:#17212b;--muted:#5f6c7a;--line:#dce2e9;--accent:#0a66c2;--ok:#157f3b;--warn:#a85a00;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1319;--card:#171f28;--ink:#e5ebf1;--muted:#8d9aa7;--line:#2a3542;--accent:#4ea1f5;--ok:#4cc27a;--warn:#f2b441;--bad:#f2766b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--accent);color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:18px}
+header p{margin:2px 0 0;font-size:13px;opacity:.85}
+main{max-width:640px;margin:0 auto;padding:12px 12px 96px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+h2{margin:0 0 10px;font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.big{font-size:42px;font-weight:700;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.big small{font-size:18px;font-weight:500;color:var(--muted)}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;text-align:center}
+.stats b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--muted)}
+.pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--line)}
+.pill.ok{color:var(--ok)}.pill.under_range,.pill.over_range{color:var(--warn)}.pill.fault{color:var(--bad)}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+.kv span{color:var(--muted)}.kv b{font-weight:600;text-align:right}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.full{grid-column:1/-1}
+label{display:block;font-size:13px;color:var(--muted)}
+input,select{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.hint{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+button{font:inherit;font-weight:600;padding:11px 14px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+.btns{display:flex;gap:8px;margin-top:12px}.btns button{flex:1}
+.cal{display:grid;grid-template-columns:1fr 1fr 5.5em 2.8em;gap:8px;align-items:center;margin-bottom:8px}
+.cal input{margin:0;min-width:0;padding:10px 8px}.cal button{padding:10px 0}.calhead{margin-bottom:4px}
+details summary{cursor:pointer;font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+details[open] summary{margin-bottom:10px}
+pre{margin:12px 0 0;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg);border-radius:8px}
+.save{position:fixed;left:0;right:0;bottom:0;padding:10px 12px;background:var(--card);border-top:1px solid var(--line)}
+.save button{display:block;width:100%;max-width:616px;margin:0 auto}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);max-width:92%;padding:10px 16px;border-radius:8px;background:var(--ok);color:#fff;font-weight:600;opacity:0;pointer-events:none;transition:opacity .25s}
+#toast.bad{background:var(--bad)}#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><h1 id="dname">4-20 mA Station Setup</h1><p>Tank object ID: <span id="dev">…</span> · <span id="up">connecting…</span></p></header>
+<main>
+
+<div id="live"></div>
+
+<section class="card">
+  <h2>Station &amp; upload</h2>
+  <div class="kv"><span>Temperature (GPIO 1)</span><b id="temp">--</b></div>
+  <div class="kv"><span>Modem</span><b id="gstate">--</b></div>
+  <div class="kv"><span>Signal</span><b id="gsig">--</b></div>
+  <div class="kv"><span>Last upload</span><b id="ulast">--</b></div>
+  <div class="kv"><span>Next upload</span><b id="unext">--</b></div>
+  <div class="kv"><span>Sent / failed</span><b id="ucount">--</b></div>
+  <div class="btns"><button type="button" id="send">Send now</button><button type="button" class="ghost" id="prev">Preview data</button></div>
+  <pre id="payload" hidden></pre>
+</section>
+
+<form id="f" autocomplete="off" autocapitalize="off" spellcheck="false">
+<div id="sensors"></div>   <!-- one set of sections per sensor, built by the script -->
+
+<section class="card"><h2>Station</h2><div class="grid">
+  <label class="full">Device name<input name="device_name" maxlength="31" required placeholder="FIC Faisalabad"></label>
+  <label class="full">Tank object ID<input name="tank_object_id" maxlength="31" required placeholder="1213243rw4r23"></label>
+  <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required></label>
+  <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required></label>
+</div>
+<p class="hint">The <b>Tank object ID</b> is sent to the server as <b>tank_object_ID</b> with every upload. The <b>Device name</b> is shown at the top of this page and in the log; it is never uploaded.</p>
+</section>
+
+<section class="card"><h2>Server API</h2><div class="grid">
+  <label class="full">Tank object URL<input name="api_url" maxlength="159" inputmode="url" placeholder="http://157.173.219.76:1338/parse/classes/tank/OBJECT_ID"></label>
+  <label class="full">Parse Application ID<input name="api_key" maxlength="63" placeholder="mcl2AppId"></label>
+  <label>Send every (seconds)<input name="send_interval_s" type="number" min="10" max="86400" step="1" required></label>
+</div>
+<p class="hint">The live values are sent as JSON with an HTTP PUT that updates this existing tank object; a new object is never created. Only <b>http://</b> URLs work with the M95. Leave the URL empty to turn uploads off.</p>
+</section>
+
+<section class="card"><h2>GSM (SIM data)</h2><div class="grid">
+  <label class="full">APN<input name="apn" maxlength="39" required></label>
+  <label>Username<input name="apn_user" maxlength="31"></label>
+  <label>Password<input name="apn_pass" maxlength="31"></label>
+</div></section>
+
+<div class="save"><button type="submit" id="save">Save settings</button></div>
+</form>
+</main>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s),F=$('#f').elements;
+const SENSORS=[1,2];   /* SENSOR_COUNT in app_config.h; settings are named s1_..., s2_... */
+const TYPES={water_level:'Water level',pressure:'Pressure',temperature:'Temperature',flow:'Flow rate',
+  humidity:'Humidity',custom:'Custom / other'};
+const PRESETS={water_level:['Water Level','m'],pressure:['Pressure','bar'],temperature:['Temperature','°C'],
+  flow:['Flow Rate','m³/h'],humidity:['Humidity','%RH'],custom:['Custom Sensor','']};
+const STATUS={ok:'OK',under_range:'Under range',over_range:'Over range',fault:'Sensor fault'};
+const lastV={},lastMa={},prevType={};
+
+/* Live card and settings sections of sensor n. ADC input labels are filled in from /api/status. */
+function liveCard(n){return `<section class="card">
+  <div class="row"><h2 id="l${n}_name">Sensor ${n}</h2><span id="l${n}_pill" class="pill">…</span></div>
+  <div class="big"><span id="l${n}_val">--</span> <small id="l${n}_unit"></small></div>
+  <div class="bar"><i id="l${n}_bar"></i></div>
+  <div class="stats">
+    <div><b id="l${n}_ma">--</b><span>mA</span></div>
+    <div><b id="l${n}_v">--</b><span>volts (<span class="input${n}">ADS1115</span>)</span></div>
+    <div><b id="l${n}_pct">--</b><span>of range</span></div>
+  </div></section>`;}
+function sensorForm(n){return `<section class="card"><h2>Sensor ${n} · <span class="input${n}">ADS1115</span></h2><div class="grid">
+  <label class="full">Sensor type<select name="s${n}_type">${
+    Object.entries(TYPES).map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select></label>
+  <label class="full">Sensor name<input name="s${n}_name" maxlength="31" required></label>
+  <label>Unit<input name="s${n}_unit" maxlength="11"></label>
+  <label>Decimal places<input name="s${n}_decimals" type="number" min="0" max="4" step="1" required></label>
+</div></section>
+
+<section class="card"><h2>Sensor ${n} calibration (current → value)</h2>
+  <div class="cal calhead"><label>Current (mA)</label><label>Value (<span id="u${n}"></span>)</label></div>
+  <div id="t${n}_scale"></div>
+  <input type="hidden" name="s${n}_scale">
+  <div class="btns"><button type="button" class="ghost" data-add="scale" data-n="${n}">Add point</button></div>
+<p class="hint">Enter what the sensor measures at each loop current, for example 4 mA = 0 and 8 mA = 30 Liter. Use at least 5 points and at most 20. The value must keep rising (or keep falling) as the current rises. Between two points the value is interpolated; below the first or above the last point, that point's value is used. To calibrate on site, bring the tank to a known level or pressure, wait for the reading to settle and tap <b>Capture</b> to take the live current. Then type the value and Save.</p>
+</section>
+
+<section class="card"><details><summary>Sensor ${n} converter calibration (advanced)</summary>
+  <div class="cal calhead"><label>Current (mA)</label><label>Voltage (V)</label></div>
+  <div id="t${n}_cal"></div>
+  <input type="hidden" name="s${n}_cal">
+  <div class="btns"><button type="button" class="ghost" data-add="cal" data-n="${n}">Add point</button></div>
+<p class="hint">This table turns this sensor's HW-685 converter output voltage into loop current. Only change it after you move the converter's pots or replace it. For each row, feed that current from a loop calibrator, wait for the reading to settle and tap <b>Capture</b>, then Save. Use at least 4 mA and 20 mA. Set the SPAN so 20 mA gives about 2.6 V, because near 3 V the signal flattens and readings lose accuracy.</p>
+</details></section>`;}
+$('#live').innerHTML=SENSORS.map(liveCard).join('');
+$('#sensors').innerHTML=SENSORS.map(sensorForm).join('');
+
+function toast(msg,bad){const t=$('#toast');t.textContent=msg;t.className=bad?'show bad':'show';
+  clearTimeout(t.h);t.h=setTimeout(()=>t.className=bad?'bad':'',4000);}
+function dur(s){if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m '+s%60+'s';
+  return Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';}
+function quality(c){return c>=20?'excellent':c>=15?'good':c>=10?'fair':'poor';}
+async function api(path,opt){const r=await fetch(path,opt);return r.json();}
+
+function renderSensor(x,n){
+  $('#l'+n+'_name').textContent=n+' · '+x.name;$('#l'+n+'_unit').textContent=x.unit;
+  $('#l'+n+'_val').textContent=x.valid?x.value.toFixed(x.dec):'--';
+  $('#l'+n+'_ma').textContent=x.ma.toFixed(2);$('#l'+n+'_v').textContent=x.v.toFixed(3);
+  const pct=Math.max(0,Math.min(100,x.pct));
+  $('#l'+n+'_pct').textContent=pct.toFixed(0)+'%';$('#l'+n+'_bar').style.width=pct+'%';
+  const p=$('#l'+n+'_pill');p.textContent=STATUS[x.status]||x.status;p.className='pill '+x.status;
+  document.querySelectorAll('.input'+n).forEach(e=>e.textContent='ADS1115 '+x.input);
+  lastV[n]=x.valid?x.v:null;lastMa[n]=x.valid?x.ma:null;
+}
+function render(s){
+  const g=s.gsm,u=s.upload;
+  s.sensors.forEach((x,i)=>renderSensor(x,i+1));
+  $('#temp').textContent=s.temp==null?'--':s.temp.toFixed(1)+' °C';
+  $('#gstate').textContent=g.state;
+  $('#gsig').textContent=g.csq==99?'--':g.dbm+' dBm, '+quality(g.csq)+(g.op?' · '+g.op:'');
+  $('#ulast').textContent=!u.enabled?'API URL not set':u.ago<0?'not yet':u.last+' · '+dur(u.ago)+' ago';
+  $('#unext').textContent=u.enabled?'in '+dur(u.next):'--';
+  $('#ucount').textContent=u.ok+' / '+u.fail;
+  $('#up').textContent='up '+dur(s.uptime);
+}
+async function poll(){try{render(await api('/api/status'))}catch(e){$('#up').textContent='not connected'}
+  setTimeout(poll,2000);}
+
+/* Limits match SCALE_MIN/MAX_POINTS and CAL_MAX_POINTS in app_config.h. Capture fills the current
+   column of the sensor table and the voltage column of the converter table from that sensor's live reading. */
+const TABLES={
+  scale:{min:5,max:20,x:'step="any" aria-label="Value"',capture:(n,i,u)=>{
+    if(lastMa[n]==null)return toast('No reading yet',1);
+    i.value=lastMa[n].toFixed(2);u.focus();toast('Captured '+i.value+' mA - enter its value, then Save');}},
+  cal:{min:2,max:10,x:'step="0.001" min="0" max="4.096" aria-label="Voltage in volts"',capture:(n,i,u)=>{
+    if(lastV[n]==null)return toast('No reading yet',1);
+    u.value=lastV[n].toFixed(3);toast('Captured '+u.value+' V - tap Save to keep it');}},
+};
+const box=(kind,n)=>$('#t'+n+'_'+kind);
+function addPoint(kind,n,ma,x){
+  const t=TABLES[kind],b=box(kind,n),r=document.createElement('div');r.className='cal';
+  r.innerHTML='<input type="number" step="any" min="0" max="25" required aria-label="Current in mA">'+
+    '<input type="number" required '+t.x+'>'+
+    '<button type="button" class="ghost">Capture</button><button type="button" class="ghost" aria-label="Remove point">×</button>';
+  const [i,u,cap,del]=r.children;i.value=ma==null?'':ma;u.value=x==null?'':x;
+  cap.onclick=()=>t.capture(n,i,u);
+  del.onclick=()=>{if(b.children.length>t.min)r.remove();else toast('At least '+t.min+' points are needed',1);};
+  b.append(r);return i;
+}
+function loadTable(kind,n,text){box(kind,n).textContent='';
+  text.split(',').forEach(p=>{const [ma,x]=p.split(':');addPoint(kind,n,ma,x);});}
+function tableText(kind,n){return [...box(kind,n).children].map(r=>r.children[0].value+':'+r.children[1].value).join(',');}
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const kind=b.dataset.add,n=+b.dataset.n,t=TABLES[kind];
+  if(box(kind,n).children.length>=t.max)return toast('At most '+t.max+' points',1);addPoint(kind,n).focus();});
+function showUnit(n){$('#u'+n).textContent=F['s'+n+'_unit'].value||'unit';}
+SENSORS.forEach(n=>{
+  F['s'+n+'_unit'].oninput=()=>showUnit(n);
+  F['s'+n+'_type'].onchange=()=>{
+    const name=F['s'+n+'_name'],p=PRESETS[F['s'+n+'_type'].value],o=PRESETS[prevType[n]];
+    if(!name.value||(o&&name.value==o[0]))name.value=p[0];
+    F['s'+n+'_unit'].value=p[1];showUnit(n);prevType[n]=F['s'+n+'_type'].value;
+  };
+});
+/* A closed <details> hides its fields, so the browser could not point at a missing value there. */
+$('#f').addEventListener('invalid',e=>{const d=e.target.closest('details');if(d)d.open=true;},true);
+
+function showDev(name,id){$('#dname').textContent=name;document.title=name;$('#dev').textContent=id||'not set';}
+async function load(){
+  const c=await api('/api/config');
+  for(const k in c)if(F[k])F[k].value=c[k];
+  SENSORS.forEach(n=>{loadTable('scale',n,c['s'+n+'_scale']);loadTable('cal',n,c['s'+n+'_cal']);
+    showUnit(n);prevType[n]=c['s'+n+'_type'];});
+  showDev(c.device_name,c.tank_object_id);
+}
+
+$('#f').onsubmit=async e=>{
+  e.preventDefault();const b=$('#save');b.disabled=true;
+  SENSORS.forEach(n=>{F['s'+n+'_scale'].value=tableText('scale',n);F['s'+n+'_cal'].value=tableText('cal',n);});
+  try{const j=await api('/api/config',{method:'POST',body:new URLSearchParams(new FormData(e.target))});
+    toast(j.msg,!j.ok);if(j.ok){showDev(F.device_name.value,F.tank_object_id.value);load().catch(()=>{});}}
+  catch(_){toast('Device not reachable',1)}
+  b.disabled=false;
+};
+$('#send').onclick=async()=>{try{const j=await api('/api/send',{method:'POST'});toast(j.msg,!j.ok)}
+  catch(_){toast('Device not reachable',1)}};
+$('#prev').onclick=async()=>{const pre=$('#payload');
+  if(!pre.hidden){pre.hidden=true;return;}
+  try{pre.textContent=JSON.stringify(await api('/api/payload'),null,2);pre.hidden=false}
+  catch(_){toast('Device not reachable',1)}};
+
+load().catch(()=>toast('Could not load settings',1));poll();
+</script>
+</body>
+</html>
